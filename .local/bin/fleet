@@ -1,19 +1,42 @@
 #!/usr/bin/env bash
 # Rex across every host this Mac knows (rex hosts).
-#   fleet           each host's account, server version and Mac app version
-#   fleet update    upgrade Rex on each host with apt on Debian and Ubuntu; for
-#                   a Mac, show its versions (the app updates itself);
-#                   anything else is listed as manual
+#   fleet                 each host's account, running and installed server,
+#                         Mac app and session count
+#   fleet update          install the newest Rex on the $CHANNEL channel (apt,
+#                         or the release tarball elsewhere; a Mac's app updates
+#                         itself), then restart each server that runs an older
+#                         build than is installed, if it has no sessions
+#   fleet terminfo        install xterm-rex here and on each host, and record
+#                         each host so ssh from here sends it
+#   fleet agent [HOST...] forward this Mac's 1Password agent to each HOST (all
+#                         of them by default) from a tab in the local
+#                         $AGENT_SESSION session; close the tab to stop. Shells
+#                         on the host find it at ~/.fleet-agent.sock
 # Host names and addresses come from rex hosts, never from this file.
 set -uo pipefail
 
 TIMEOUT=30s
+CHANNEL=preview
+AGENT_SESSION=fleet-agent
+AGENT_SOCK="$HOME/Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock"
 
 hosts() { rex hosts list --json | jq -r '.hosts[].host.label'; }
+
+# user@host[:port] that ssh reaches host $1 at, from its first ssh:// endpoint.
+ssh_dest() {
+  rex hosts list --json | jq -er --arg l "$1" \
+    '.hosts[].host | select(.label == $l) | .endpoints[] | select(startswith("ssh://")) | ltrimstr("ssh://")' |
+    head -n 1
+}
 
 version() { # $1 host label, or empty for this Mac
   rex ${1:+-S "$1"} --timeout "$TIMEOUT" whoami --json 2>/dev/null |
     jq -r '"\(.account)\t\(.rex_version)"'
+}
+
+sessions() { # $1 host label; sessions other than fleet's own
+  rex -S "$1" --timeout "$TIMEOUT" ls --json 2>/dev/null |
+    jq -r '[.sessions[]? | select(.label != "fleet")] | length'
 }
 
 # Run a shell command on host $1 in a throwaway session and print its output.
@@ -22,63 +45,199 @@ on_host() {
   session=$(rex -S "$host" --timeout "$TIMEOUT" new fleet --json | jq -er .session_id) || return 1
   block=$(rex -S "$host" run -s "$session" --keep-open --focus=false --json --wait -- sh -c "$cmd" |
     jq -er '.block_ids[0]')
-  rex -S "$host" capture -s "$session" -b "$block" --trim | sed '/^$/d'
+  rex -S "$host" capture -s "$session" -b "$block" --trim --unwrap | sed '/^$/d'
   rex -S "$host" kill "$session" >/dev/null
 }
 
-# The installed Rex app's version on a Mac, or "-" elsewhere. Runs on host $1,
-# or here when $1 is empty.
+# Facts about the machine it runs on, as key=value lines: os, the installed
+# rex (what a restarted server runs), the Mac app, and how Rex was installed.
 # shellcheck disable=SC2016 # expands where it runs
-APP_VERSION='[ "$(uname -s)" = Darwin ] || { echo -; exit; }
-  for app in "/Applications/Rex.app" "/Applications/Rex Beta.app"; do
-    [ -d "$app" ] && exec defaults read "$app/Contents/Info" RexVersion
-  done; echo -'
+PROBE='os=$(uname -s); echo "os=$os"
+  rex=$(command -v rex)
+  # The app stages each server build as Versions/<build>; Current is the
+  # copy the running server came from, replaced when it next starts.
+  versions="$HOME/Library/Application Support/com.superlogical.rex/RexServer/Versions"
+  build=$(ls "$versions" 2>/dev/null | grep -E "^[0-9]+$" | sort -n | tail -n 1)
+  mac_rex="$versions/$build/Rex Server.app/Contents/MacOS/rex"
+  [ "$os" = Darwin ] && [ -n "$build" ] && [ -x "$mac_rex" ] && rex=$mac_rex
+  echo "installed=$("$rex" version 2>/dev/null | sed -n "1s/^rex //p")"
+  app=-
+  if [ "$os" = Darwin ]; then
+    for a in /Applications/Rex.app "/Applications/Rex Beta.app"; do
+      [ -d "$a" ] && { app="$(defaults read "$a/Contents/Info" RexVersion) ($(defaults read "$a/Contents/Info" CFBundleVersion))"; break; }
+    done
+  fi
+  echo "app=$app"
+  if [ "$os" = Darwin ]; then echo pm=mac
+  elif [ -f /etc/apt/sources.list.d/rex.sources ]; then echo pm=apt
+  else echo pm=tarball; fi'
 
-app_version() {
-  if [[ -n "$1" ]]; then on_host "$1" "$APP_VERSION" | tail -n 1; else sh -c "$APP_VERSION"; fi
+probe() { # $1 host label, or empty for this Mac
+  if [[ -n "$1" ]]; then on_host "$1" "$PROBE"; else sh -c "$PROBE"; fi
 }
 
+field() { sed -n "s/^$1=//p" | tail -n 1; } # $1 key, from probe output
+
 row() { # $1 label, $2 host or empty
-  local account server
-  if IFS=$'\t' read -r account server < <(version "$2") && [[ -n "$server" ]]; then
-    printf '%-20s %-16s %-26s %s\n' "$1" "$account" "$server" "$(app_version "$2")"
+  local account running facts
+  if IFS=$'\t' read -r account running < <(version "$2") && [[ -n "$running" ]]; then
+    facts=$(probe "$2")
+    printf '%-20s %-14s %-24s %-24s %-26s %s\n' "$1" "$account" "$running" \
+      "$(field installed <<<"$facts")" "$(field app <<<"$facts")" \
+      "$(if [[ -n "$2" ]]; then sessions "$2"; else echo -; fi)"
   else
     printf '%-20s %s\n' "$1" "not answering"
   fi
 }
 
 status() {
-  printf '%-20s %-16s %-26s %s\n' HOST ACCOUNT SERVER APP
+  printf '%-20s %-14s %-24s %-24s %-26s %s\n' HOST ACCOUNT RUNNING INSTALLED APP SESSIONS
   row "this Mac" ""
-  while IFS= read -r host; do row "$host" "$host"; done < <(hosts)
+  while IFS= read -r host <&3; do row "$host" "$host"; done 3< <(hosts)
 }
 
-# A Mac's Rex app updates itself and brings its own server build, so there is
-# nothing to run there; show what it has.
-update_mac() {
-  echo "  app $(app_version "$1"), server $(version "$1" | cut -f2); the app updates itself"
+quote() { local q="'\\''"; printf "'%s'" "${1//\'/$q}"; } # for sh on the host
+
+# set_line FILE LINE MARK, on the host: FILE ends with LINE and holds no
+# other line containing MARK. Writes through cat so links and modes stay.
+# shellcheck disable=SC2016 # expands on the host
+SET_LINE='set_line() { { grep -vF "$3" "$1" 2>/dev/null; printf "%s\n" "$2"; } > "$1.fleet" &&
+  cat "$1.fleet" > "$1" && rm -f "$1.fleet"; }'
+
+# Unraid rebuilds / from the flash drive at every boot and runs
+# /boot/config/go, so what fleet sets up in a home there is replayed from it.
+boot_line() { # $1 line ending in a "# fleet ..." mark
+  printf '[ ! -f /boot/config/go ] || set_line /boot/config/go %s %s' "$(quote "$1")" "$(quote "${1##* # }")"
 }
+
+# Restart host $1's server if it runs an older build than is installed and
+# nothing would be lost: the next connection starts the installed one.
+restart_if_stale() {
+  local host="$1" installed="$2" running count
+  running=$(version "$host" | cut -f2)
+  if [[ -z "$installed" || "$running" == "$installed" ]]; then
+    echo "  running $running"; return
+  fi
+  count=$(sessions "$host")
+  if [[ "$count" != 0 ]]; then
+    echo "  running $running, installed $installed: restart pending, $count sessions open"; return
+  fi
+  # rex server stop works only on the server's own machine, and a pane there
+  # would end with the server, so it goes over ssh.
+  ssh -n -o BatchMode=yes "$(ssh_dest "$host")" "$SERVER_STOP" >/dev/null 2>&1
+  running=$(version "$host" | cut -f2)
+  if [[ "$running" == "$installed" ]]; then echo "  restarted: $running"
+  else echo "  still running $running after a restart; use Restart Server in the host's Rex.app"; fi
+}
+
+# shellcheck disable=SC2016 # expands on the host
+SERVER_STOP='rex=$(command -v rex) ||
+  rex="$HOME/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex"
+  "$rex" server stop'
+
+# shellcheck disable=SC2016 # expands on the host
+APT_UPGRADE='sudo=; [ "$(id -u)" = 0 ] || sudo=sudo
+  $sudo apt-get update -qq && $sudo apt-get install -y -qq --only-upgrade rex >/dev/null &&
+  echo "installed=$(rex version | sed -n "1s/^rex //p")"'
+
+# The release tarball, into /usr/local/bin; Unraid keeps its copy on the
+# flash drive, which /boot/config/go installs at boot.
+# shellcheck disable=SC2016 # expands on the host
+TARBALL_UPGRADE='curl -fsSL https://pkgs.superlogical.com/rex/install.sh | sh -s -- --tarball --channel '"$CHANNEL"' >/dev/null &&
+  { [ ! -d /boot/config/rex ] || install -m 600 /usr/local/bin/rex /boot/config/rex/rex; } &&
+  echo "installed=$(/usr/local/bin/rex version | sed -n "1s/^rex //p")"'
 
 update() {
-  local host os
-  while IFS= read -r host; do
+  local host facts installed
+  while IFS= read -r host <&3; do
     echo "$host"
-    if ! version "$host" >/dev/null; then echo "  not answering"; continue; fi
-    os=$(on_host "$host" 'uname -s; test -f /etc/apt/sources.list.d/rex.sources && echo apt' | tr '\n' ' ')
-    case "$os" in
-      Darwin*) update_mac "$host" ;;
-      *apt*)
-        # shellcheck disable=SC2016 # expands on the host
-        on_host "$host" 'sudo=; [ "$(id -u)" = 0 ] || sudo=sudo
-          $sudo apt-get update -qq && $sudo apt-get install -y -qq --only-upgrade rex && dpkg-query -W rex' |
-          tail -n 1 | sed 's/^/  /' ;;
-      *) echo "  manual: no package manager this script knows (${os% })" ;;
+    if ! version "$host" >/dev/null || ! facts=$(probe "$host"); then echo "  not answering"; continue; fi
+    installed=$(field installed <<<"$facts")
+    case "$(field pm <<<"$facts")" in
+      mac) echo "  app $(field app <<<"$facts"); the app updates itself" ;;
+      apt) installed=$(on_host "$host" "$APT_UPGRADE" | field installed) ;;
+      *) installed=$(on_host "$host" "$TARBALL_UPGRADE" | field installed) ;;
     esac
-  done < <(hosts)
+    restart_if_stale "$host" "$installed"
+  done 3< <(hosts)
+  echo "this Mac: $(version "" | cut -f2), app $(probe "" | field app); restart Rex.app yourself if they differ from the app's server"
+}
+
+# shellcheck disable=SC2016 # expands on the host
+TERMINFO_SETUP='rex terminfo setup >/dev/null && rex terminfo status | sed -n 1p'
+
+terminfo() {
+  local host dest
+  rex terminfo setup
+  while IFS= read -r host <&3; do
+    echo "$host"
+    dest=$(ssh_dest "$host") || { echo "  no ssh:// endpoint"; continue; }
+    rex terminfo host install "$dest" 2>&1 | sed 's/^/  /'
+    on_host "$host" "$SET_LINE; $TERMINFO_SETUP; $(boot_line 'HOME=/root /usr/local/bin/rex terminfo setup >/dev/null 2>&1 # fleet terminfo')" |
+      sed 's/^/  /'
+  done 3< <(hosts)
+}
+
+# Shells on the host use the forwarded agent while it's there, and keep their
+# own agent (a Mac's) when it isn't. Goes in the file the host's login shell
+# reads. The link lives in the home itself: Unraid's ~/.ssh is on the flash
+# drive, which can't hold one.
+# shellcheck disable=SC2016 # expands on the host
+AGENT_LINE='{ [ -S "$HOME/.fleet-agent.sock" ] || [ -z "${SSH_AUTH_SOCK:-}" ]; } && export SSH_AUTH_SOCK="$HOME/.fleet-agent.sock" # fleet agent'
+# shellcheck disable=SC2016 # expands on the host
+AGENT_RC='case "$SHELL" in */zsh) rc=$HOME/.zshrc ;; *) rc=$HOME/.bashrc ;; esac
+  [ -f /boot/config/go ] && rc=$HOME/.bash_profile
+  set_line "$rc" '"$(quote "$AGENT_LINE") '# fleet agent'"
+
+# Holds an ssh session with agent forwarding open and links its socket to a
+# fixed path. Reconnects after a network drop; stops if the host refuses.
+# shellcheck disable=SC2016 # expands on the host
+AGENT_HOLD='[ -S "${SSH_AUTH_SOCK:-}" ] || { echo "the host refused agent forwarding" >&2; exit 1; }
+  ln -sfn "$SSH_AUTH_SOCK" "$HOME/.fleet-agent.sock" &&
+  echo "agent forwarded to $(hostname):~/.fleet-agent.sock; close this tab to stop" && exec sleep 2147483647'
+
+agent_loop() { # $1 ssh destination; runs in the agent tab
+  local dest="$1" port=() status
+  if [[ "$dest" =~ ^(.*):([0-9]+)$ ]]; then dest=${BASH_REMATCH[1]}; port=(-p "${BASH_REMATCH[2]}"); fi
+  while :; do
+    ssh "${port[@]}" -o BatchMode=yes -o "ForwardAgent=\"$AGENT_SOCK\"" \
+      -o ServerAliveInterval=30 -o ServerAliveCountMax=3 "$dest" "$AGENT_HOLD"
+    status=$?
+    [[ $status == 255 ]] || { echo "ssh exited with $status; not retrying"; exec sleep 2147483647; }
+    echo "connection lost; retrying in 10s"; sleep 10
+  done
+}
+
+agent() {
+  local host dest session label
+  local -a targets=("$@")
+  if [[ ${#targets[@]} == 0 ]]; then
+    while IFS= read -r host <&3; do targets+=("$host"); done 3< <(hosts)
+  fi
+  session=$(rex ls --json | jq -r --arg l "$AGENT_SESSION" '.sessions[] | select(.label == $l) | .session_id' | head -n 1)
+  for host in "${targets[@]}"; do
+    label="agent $host"
+    dest=$(ssh_dest "$host") || { echo "$host: no ssh:// endpoint"; continue; }
+    if [[ -n "$session" ]] && rex window ls -s "$session" --json |
+      jq -e --arg l "$label" '.windows[] | select(.label == $l)' >/dev/null; then
+      echo "$host: already forwarding"; continue
+    fi
+    on_host "$host" "$SET_LINE; $AGENT_RC; $(boot_line "printf '%s\n' $(quote "$AGENT_LINE") >> /root/.bash_profile # fleet agent")" >/dev/null ||
+      { echo "$host: not answering"; continue; }
+    if [[ -z "$session" ]]; then
+      session=$(rex new "$AGENT_SESSION" --window "$label" --json -- "$0" __agent-loop "$dest" | jq -er .session_id) || return 1
+    else
+      rex window new "$label" -s "$session" --focus=false --json -- "$0" __agent-loop "$dest" >/dev/null || return 1
+    fi
+    echo "$host: forwarding in $AGENT_SESSION, tab \"$label\""
+  done
 }
 
 case "${1:-status}" in
   status) status ;;
   update) update ;;
-  *) echo "usage: fleet [status|update]" >&2; exit 2 ;;
+  terminfo) terminfo ;;
+  agent) shift; agent "$@" ;;
+  __agent-loop) agent_loop "$2" ;;
+  *) echo "usage: fleet [status|update|terminfo|agent [HOST...]]" >&2; exit 2 ;;
 esac
