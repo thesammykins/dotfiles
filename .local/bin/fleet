@@ -9,15 +9,18 @@
 #   fleet terminfo        install xterm-rex here and on each host, and record
 #                         each host so ssh from here sends it
 #   fleet agent [HOST...] forward this Mac's 1Password agent to each HOST (all
-#                         of them by default) from a tab in the local
-#                         $AGENT_SESSION session; close the tab to stop. Shells
-#                         on the host find it at ~/.fleet-agent.sock
+#                         of them by default) from a launchd agent that runs
+#                         at login and reconnects; shells on the host find it
+#                         at ~/.fleet-agent.sock. Logs: $AGENT_LOGS
+#   fleet agent stop [HOST...]
+#                         stop forwarding and remove the launchd agents
 # Host names and addresses come from rex hosts, never from this file.
 set -uo pipefail
 
 TIMEOUT=30s
 CHANNEL=preview
-AGENT_SESSION=fleet-agent
+AGENT_PREFIX=local.fleet-agent
+AGENT_LOGS="$HOME/Library/Logs/fleet-agent"
 AGENT_SOCK="$HOME/Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock"
 
 hosts() { rex hosts list --json | jq -r '.hosts[].host.label'; }
@@ -82,16 +85,17 @@ row() { # $1 label, $2 host or empty
   local account running facts
   if IFS=$'\t' read -r account running < <(version "$2") && [[ -n "$running" ]]; then
     facts=$(probe "$2")
-    printf '%-20s %-14s %-24s %-24s %-26s %s\n' "$1" "$account" "$running" \
+    printf '%-20s %-14s %-24s %-24s %-26s %-9s %s\n' "$1" "$account" "$running" \
       "$(field installed <<<"$facts")" "$(field app <<<"$facts")" \
-      "$(if [[ -n "$2" ]]; then sessions "$2"; else echo -; fi)"
+      "$(if [[ -n "$2" ]]; then sessions "$2"; else echo -; fi)" \
+      "$(if [[ -n "$2" ]]; then agent_state "$2"; else echo -; fi)"
   else
     printf '%-20s %s\n' "$1" "not answering"
   fi
 }
 
 status() {
-  printf '%-20s %-14s %-24s %-24s %-26s %s\n' HOST ACCOUNT RUNNING INSTALLED APP SESSIONS
+  printf '%-20s %-14s %-24s %-24s %-26s %-9s %s\n' HOST ACCOUNT RUNNING INSTALLED APP SESSIONS AGENT
   row "this Mac" ""
   while IFS= read -r host <&3; do row "$host" "$host"; done 3< <(hosts)
 }
@@ -190,46 +194,87 @@ AGENT_RC='case "$SHELL" in */zsh) rc=$HOME/.zshrc ;; *) rc=$HOME/.bashrc ;; esac
   set_line "$rc" '"$(quote "$AGENT_LINE") '# fleet agent'"
 
 # Holds an ssh session with agent forwarding open and links its socket to a
-# fixed path. Reconnects after a network drop; stops if the host refuses.
+# fixed path. launchd restarts ssh when it fails (255, a dropped connection)
+# and leaves it stopped when the host refuses forwarding (exit 0).
 # shellcheck disable=SC2016 # expands on the host
-AGENT_HOLD='[ -S "${SSH_AUTH_SOCK:-}" ] || { echo "the host refused agent forwarding" >&2; exit 1; }
+AGENT_HOLD='[ -S "${SSH_AUTH_SOCK:-}" ] || { echo "the host refused agent forwarding" >&2; exit 0; }
   ln -sfn "$SSH_AUTH_SOCK" "$HOME/.fleet-agent.sock" &&
-  echo "agent forwarded to $(hostname):~/.fleet-agent.sock; close this tab to stop" && exec sleep 2147483647'
+  echo "$(date) agent forwarded to $(hostname):~/.fleet-agent.sock" && exec sleep 2147483647'
 
-agent_loop() { # $1 ssh destination; runs in the agent tab
-  local dest="$1" port=() status
-  if [[ "$dest" =~ ^(.*):([0-9]+)$ ]]; then dest=${BASH_REMATCH[1]}; port=(-p "${BASH_REMATCH[2]}"); fi
-  while :; do
-    ssh "${port[@]}" -o BatchMode=yes -o "ForwardAgent=\"$AGENT_SOCK\"" \
-      -o ServerAliveInterval=30 -o ServerAliveCountMax=3 "$dest" "$AGENT_HOLD"
-    status=$?
-    [[ $status == 255 ]] || { echo "ssh exited with $status; not retrying"; exec sleep 2147483647; }
-    echo "connection lost; retrying in 10s"; sleep 10
-  done
+agent_label() { # $1 host label -> launchd label
+  printf '%s.%s' "$AGENT_PREFIX" "$(tr '[:upper:]' '[:lower:]' <<<"$1" | tr -cs 'a-z0-9' '-' | sed 's/^-//; s/-$//')"
+}
+
+agent_state() { # $1 host label: running, waiting (between retries), stopped or off
+  local out
+  out=$(launchctl print "gui/$(id -u)/$(agent_label "$1")" 2>/dev/null) || { echo off; return; }
+  case "$(sed -n 's/^[[:space:]]*state = //p' <<<"$out" | head -n 1)" in
+    running) echo running ;;
+    *) if grep -q 'last exit code = 0' <<<"$out"; then echo stopped; else echo waiting; fi ;;
+  esac
+}
+
+xml() { sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g' <<<"$1"; }
+
+agent_plist() { # $1 launchd label, $2 log file, then ssh's arguments
+  local label="$1" log="$2" arg; shift 2
+  cat <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>$(xml "$label")</string>
+  <key>ProgramArguments</key>
+  <array>
+$(for arg in /usr/bin/ssh "$@"; do printf '    <string>%s</string>\n' "$(xml "$arg")"; done)
+  </array>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
+  <key>ThrottleInterval</key><integer>15</integer>
+  <key>ProcessType</key><string>Background</string>
+  <key>StandardOutPath</key><string>$(xml "$log")</string>
+  <key>StandardErrorPath</key><string>$(xml "$log")</string>
+</dict>
+</plist>
+EOF
 }
 
 agent() {
-  local host dest session label
+  local host dest label plist port
   local -a targets=("$@")
   if [[ ${#targets[@]} == 0 ]]; then
     while IFS= read -r host <&3; do targets+=("$host"); done 3< <(hosts)
   fi
-  session=$(rex ls --json | jq -r --arg l "$AGENT_SESSION" '.sessions[] | select(.label == $l) | .session_id' | head -n 1)
+  mkdir -p "$HOME/Library/LaunchAgents" "$AGENT_LOGS"
   for host in "${targets[@]}"; do
-    label="agent $host"
+    label=$(agent_label "$host")
+    plist="$HOME/Library/LaunchAgents/$label.plist"
     dest=$(ssh_dest "$host") || { echo "$host: no ssh:// endpoint"; continue; }
-    if [[ -n "$session" ]] && rex window ls -s "$session" --json |
-      jq -e --arg l "$label" '.windows[] | select(.label == $l)' >/dev/null; then
-      echo "$host: already forwarding"; continue
-    fi
+    if [[ "$(agent_state "$host")" == running ]]; then echo "$host: already forwarding"; continue; fi
     on_host "$host" "$SET_LINE; $AGENT_RC; $(boot_line "printf '%s\n' $(quote "$AGENT_LINE") >> /root/.bash_profile # fleet agent")" >/dev/null ||
       { echo "$host: not answering"; continue; }
-    if [[ -z "$session" ]]; then
-      session=$(rex new "$AGENT_SESSION" --window "$label" --json -- "$0" __agent-loop "$dest" | jq -er .session_id) || return 1
-    else
-      rex window new "$label" -s "$session" --focus=false --json -- "$0" __agent-loop "$dest" >/dev/null || return 1
-    fi
-    echo "$host: forwarding in $AGENT_SESSION, tab \"$label\""
+    port=()
+    if [[ "$dest" =~ ^(.*):([0-9]+)$ ]]; then dest=${BASH_REMATCH[1]}; port=(-p "${BASH_REMATCH[2]}"); fi
+    agent_plist "$label" "$AGENT_LOGS/$label.log" "${port[@]}" -o BatchMode=yes \
+      -o "ForwardAgent=\"$AGENT_SOCK\"" -o ServerAliveInterval=30 -o ServerAliveCountMax=3 \
+      "$dest" "$AGENT_HOLD" >"$plist"
+    launchctl bootout "gui/$(id -u)/$label" 2>/dev/null
+    launchctl bootstrap "gui/$(id -u)" "$plist" || { echo "$host: launchd refused $plist"; continue; }
+    echo "$host: forwarding ($label)"
+  done
+}
+
+agent_stop() {
+  local host label
+  local -a targets=("$@")
+  if [[ ${#targets[@]} == 0 ]]; then
+    while IFS= read -r host <&3; do targets+=("$host"); done 3< <(hosts)
+  fi
+  for host in "${targets[@]}"; do
+    label=$(agent_label "$host")
+    launchctl bootout "gui/$(id -u)/$label" 2>/dev/null
+    rm -f "$HOME/Library/LaunchAgents/$label.plist"
+    echo "$host: stopped"
   done
 }
 
@@ -237,7 +282,6 @@ case "${1:-status}" in
   status) status ;;
   update) update ;;
   terminfo) terminfo ;;
-  agent) shift; agent "$@" ;;
-  __agent-loop) agent_loop "$2" ;;
-  *) echo "usage: fleet [status|update|terminfo|agent [HOST...]]" >&2; exit 2 ;;
+  agent) shift; if [[ "${1:-}" == stop ]]; then shift; agent_stop "$@"; else agent "$@"; fi ;;
+  *) echo "usage: fleet [status|update|terminfo|agent [stop] [HOST...]]" >&2; exit 2 ;;
 esac
