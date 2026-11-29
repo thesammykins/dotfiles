@@ -127,8 +127,10 @@ restart_if_stale() {
     echo "  running $running, installed $installed: restart pending, $count sessions open"; return
   fi
   # rex server stop works only on the server's own machine, and a pane there
-  # would end with the server, so it goes over ssh.
-  ssh -n -o BatchMode=yes "$(ssh_dest "$host")" "$SERVER_STOP" >/dev/null 2>&1
+  # would end with the server, so it goes over ssh. In a container the
+  # connection dies with the server and never closes; keepalives end it.
+  ssh -n -o BatchMode=yes -o ServerAliveInterval=5 -o ServerAliveCountMax=2 \
+    "$(ssh_dest "$host")" "$SERVER_STOP" >/dev/null 2>&1
   running=$(version "$host" | cut -f2)
   if [[ "$running" == "$installed" ]]; then echo "  restarted: $running"
   else echo "  still running $running after a restart; use Restart Server in the host's Rex.app"; fi
