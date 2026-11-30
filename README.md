@@ -11,8 +11,9 @@ git clone https://github.com/thesammykins/new-mac.git /tmp/new-mac && /tmp/new-m
 `scripts/install.sh` links every path in `scripts/managed-paths.txt` into
 `$HOME`, copying anything it replaces to `~/.dotfiles.backup/<timestamp>`.
 Commit signing is linked only on Macs with the 1Password app; the SSH agent
-offers the "GitHub Signing" and "SSH Key" items from the "Keys" vault
-(`.config/1Password/ssh/agent.toml`). Rerun it once 1Password and Aside have
+offers two items from the "Keys" vault (`.config/1Password/ssh/agent.toml`):
+"SSH Key" for every login, GitHub included, and "GitHub Signing" for commit
+signing only. Rerun it once 1Password and Aside have
 each been opened, and it connects 1Password to Aside.
 Machine-only settings go in `~/.zshrc.local` and `~/.gitconfig`, which the
 script creates empty. Skills, secrets and terminal-app themes live elsewhere.
@@ -48,6 +49,8 @@ top of `~/.ssh/config`. A new host needs that item's public key
 (`.ssh/ssh-key.pub`) in its `authorized_keys` and no config here. Password
 login is off for these hosts, so a Rex login before 1Password is running fails
 at once and retries instead of hanging on a password prompt.
+A Mac can add its Secure Enclave key as a fallback for when 1Password is locked,
+in its own `~/.ssh/config`; see `docs/device-authentication.md`.
 
 `ask QUESTION` and a line starting with `# ` send plain English to Claude Code,
 Codex or OpenCode; see `.config/zsh/ask.zsh` for the settings.

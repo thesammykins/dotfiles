@@ -2,12 +2,13 @@
 # agent serves only the Personal vault.
 # https://developer.1password.com/docs/ssh/agent/config
 
-# Git signing and GitHub authentication.
-[[ssh-keys]]
-item = "GitHub Signing"
-vault = "Keys"
-
-# Other devices and servers.
+# The one login key: servers, other devices and GitHub. First, so a server
+# never sees the signing key.
 [[ssh-keys]]
 item = "SSH Key"
+vault = "Keys"
+
+# Git commit and tag signing only (.config/git/signing.gitconfig).
+[[ssh-keys]]
+item = "GitHub Signing"
 vault = "Keys"
