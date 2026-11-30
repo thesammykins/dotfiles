@@ -51,6 +51,10 @@ login is off for these hosts, so a Rex login before 1Password is running fails
 at once and retries instead of hanging on a password prompt.
 A Mac can add its Secure Enclave key as a fallback for when 1Password is locked,
 in its own `~/.ssh/config`; see `docs/device-authentication.md`.
+`fleet agent` (`.local/bin/fleet`) forwards this Mac's 1Password agent to
+every Rex host, one socket per Mac in `~/.fleet-agent/`. When a Mac's own
+1Password is down, its ssh (`tailnet.conf`) and commit signing
+(`git-ssh-sign`) use another Mac's forwarded agent instead.
 
 `ask QUESTION` and a line starting with `# ` send plain English to Claude Code,
 Codex or OpenCode; see `.config/zsh/ask.zsh` for the settings.

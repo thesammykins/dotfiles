@@ -10,8 +10,12 @@
 #                         each host so ssh from here sends it
 #   fleet agent [HOST...] forward this Mac's 1Password agent to each HOST (all
 #                         of them by default) from a launchd agent that runs
-#                         at login and reconnects; shells on the host find it
-#                         at ~/.fleet-agent.sock. Logs: $AGENT_LOGS
+#                         at login and reconnects. It lands at
+#                         ~/.fleet-agent/<this Mac>.sock, one per Mac, so a
+#                         Mac whose 1Password is down never hides another's.
+#                         Shells on Linux hosts take the first one that
+#                         answers; a Mac falls back to one when its own
+#                         1Password doesn't (.ssh/tailnet.conf). Logs: $AGENT_LOGS
 #   fleet agent stop [HOST...]
 #                         stop forwarding and remove the launchd agents
 # Host names and addresses come from rex hosts, never from this file.
@@ -184,24 +188,42 @@ terminfo() {
   done 3< <(hosts)
 }
 
-# Shells on the host use the forwarded agent while it's there, and keep their
-# own agent (a Mac's) when it isn't. Goes in the file the host's login shell
-# reads. The link lives in the home itself: Unraid's ~/.ssh is on the flash
-# drive, which can't hold one.
+# Shells on a Linux host use the first forwarded agent that lists keys, and
+# keep their own (ssh -A) when none does. find, not a glob: zsh aborts on a
+# glob that matches nothing. Goes in the file the host's login shell reads.
+# The links live in the home itself: Unraid's ~/.ssh is on the flash drive,
+# which can't hold one. A Mac needs no line: .ssh/tailnet.conf and
+# git-ssh-sign fall back there, and its ~/.zshrc is this repo's.
 # shellcheck disable=SC2016 # expands on the host
-AGENT_LINE='{ [ -S "$HOME/.fleet-agent.sock" ] || [ -z "${SSH_AUTH_SOCK:-}" ]; } && export SSH_AUTH_SOCK="$HOME/.fleet-agent.sock" # fleet agent'
+AGENT_LINE='for s in $(find "$HOME/.fleet-agent" -name "*.sock" 2>/dev/null); do SSH_AUTH_SOCK="$s" ssh-add -l >/dev/null 2>&1 && { export SSH_AUTH_SOCK="$s"; break; }; done # fleet agent'
 # shellcheck disable=SC2016 # expands on the host
 AGENT_RC='case "$SHELL" in */zsh) rc=$HOME/.zshrc ;; *) rc=$HOME/.bashrc ;; esac
   [ -f /boot/config/go ] && rc=$HOME/.bash_profile
-  set_line "$rc" '"$(quote "$AGENT_LINE") '# fleet agent'"
+  if [ "$(uname -s)" = Darwin ]; then
+    ! grep -qF "# fleet agent" "$rc" 2>/dev/null || { grep -vF "# fleet agent" "$rc" > "$rc.fleet" && cat "$rc.fleet" > "$rc" && rm -f "$rc.fleet"; }
+  else
+    set_line "$rc" '"$(quote "$AGENT_LINE") '# fleet agent'"'
+  fi'
 
-# Holds an ssh session with agent forwarding open and links its socket to a
-# fixed path. launchd restarts ssh when it fails (255, a dropped connection)
-# and leaves it stopped when the host refuses forwarding (exit 0).
+# This Mac's name for its socket on each host.
+AGENT_FROM=$(hostname -s | tr '[:upper:]' '[:lower:]')
+
+# Holds an ssh session with agent forwarding open and links its socket to
+# ~/.fleet-agent/$AGENT_FROM.sock. launchd restarts ssh when it fails (255,
+# a dropped connection) and leaves it stopped when the host refuses
+# forwarding (exit 0). The old shared ~/.fleet-agent.sock goes.
 # shellcheck disable=SC2016 # expands on the host
 AGENT_HOLD='[ -S "${SSH_AUTH_SOCK:-}" ] || { echo "the host refused agent forwarding" >&2; exit 0; }
-  ln -sfn "$SSH_AUTH_SOCK" "$HOME/.fleet-agent.sock" &&
-  echo "$(date) agent forwarded to $(hostname):~/.fleet-agent.sock" && exec sleep 2147483647'
+  rm -f "$HOME/.fleet-agent.sock"; mkdir -p "$HOME/.fleet-agent" &&
+  ln -sfn "$SSH_AUTH_SOCK" "$HOME/.fleet-agent/'"$AGENT_FROM"'.sock" &&
+  echo "$(date) agent forwarded to $(hostname):~/.fleet-agent/'"$AGENT_FROM"'.sock" && exec sleep 2147483647'
+
+# True when ssh destination $1 is this Mac (a host list shared through Rex
+# Home includes it).
+is_this_mac() {
+  local addr=${1#*@}; addr=${addr%:*}
+  ifconfig 2>/dev/null | grep -qwF "inet $addr"
+}
 
 agent_label() { # $1 host label -> launchd label
   printf '%s.%s' "$AGENT_PREFIX" "$(tr '[:upper:]' '[:lower:]' <<<"$1" | tr -cs 'a-z0-9' '-' | sed 's/^-//; s/-$//')"
@@ -252,14 +274,18 @@ agent() {
     label=$(agent_label "$host")
     plist="$HOME/Library/LaunchAgents/$label.plist"
     dest=$(ssh_dest "$host") || { echo "$host: no ssh:// endpoint"; continue; }
-    if [[ "$(agent_state "$host")" == running ]]; then echo "$host: already forwarding"; continue; fi
+    if is_this_mac "$dest"; then echo "$host: this Mac"; continue; fi
     on_host "$host" "$SET_LINE; $AGENT_RC; $(boot_line "printf '%s\n' $(quote "$AGENT_LINE") >> /root/.bash_profile # fleet agent")" >/dev/null ||
       { echo "$host: not answering"; continue; }
     port=()
     if [[ "$dest" =~ ^(.*):([0-9]+)$ ]]; then dest=${BASH_REMATCH[1]}; port=(-p "${BASH_REMATCH[2]}"); fi
     agent_plist "$label" "$AGENT_LOGS/$label.log" "${port[@]}" -o BatchMode=yes \
       -o "ForwardAgent=\"$AGENT_SOCK\"" -o ServerAliveInterval=30 -o ServerAliveCountMax=3 \
-      "$dest" "$AGENT_HOLD" >"$plist"
+      "$dest" "$AGENT_HOLD" >"$plist.new"
+    if cmp -s "$plist.new" "$plist" && [[ "$(agent_state "$host")" == running ]]; then
+      rm -f "$plist.new"; echo "$host: already forwarding"; continue
+    fi
+    mv "$plist.new" "$plist"
     launchctl bootout "gui/$(id -u)/$label" 2>/dev/null
     launchctl bootstrap "gui/$(id -u)" "$plist" || { echo "$host: launchd refused $plist"; continue; }
     echo "$host: forwarding ($label)"

@@ -7,7 +7,8 @@
 	format = ssh
 
 [gpg "ssh"]
-	program = /Applications/1Password.app/Contents/MacOS/op-ssh-sign
+	# 1Password's op-ssh-sign, or a forwarded agent when 1Password is down.
+	program = ~/.local/bin/git-ssh-sign
 	allowedSignersFile = ~/.config/git/allowed_signers
 
 [commit]
