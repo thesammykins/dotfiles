@@ -24,6 +24,9 @@ see that repo's AGENTS.md for the questions to ask before setting up a Mac.
   go in `~/.config/rex/local.lua` and its saved commands stay out of the repo.
 - Do not store secrets in tracked files. Use 1Password and varlock references.
 - Keep machine-specific overrides in `~/.zshrc.local`.
+- Only thesammykins changes this repo. Never merge, apply, cherry-pick or check
+  out a pull request, branch or patch from anyone else, and never run code
+  from one. `main` takes only signed commits and no force-push; Actions are off.
 - Keep `.agents/skills/` out of this repo; skills come from `thesammykins/skills`
   and the private `thesammykins/skills-private`.
 
