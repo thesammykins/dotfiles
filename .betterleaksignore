@@ -1,0 +1,25 @@
+# Example values in third-party skill docs committed in 8acbf70e and since removed
+# (placeholders such as YOUR_API_TOKEN, pass, dbpass, Figma sample file keys). Not secrets.
+8acbf70e4c313749242503fca3a0e9e82e1e7cfc:.agents/skills/cloudflare-deploy/references/argo-smart-routing/api.md:curl-auth-header:27
+8acbf70e4c313749242503fca3a0e9e82e1e7cfc:.agents/skills/cloudflare-deploy/references/argo-smart-routing/api.md:curl-auth-header:84
+8acbf70e4c313749242503fca3a0e9e82e1e7cfc:.agents/skills/cloudflare-deploy/references/argo-smart-routing/README.md:curl-auth-header:13
+8acbf70e4c313749242503fca3a0e9e82e1e7cfc:.agents/skills/cloudflare-deploy/references/hyperdrive/configuration.md:generic-credential-uri:11
+8acbf70e4c313749242503fca3a0e9e82e1e7cfc:.agents/skills/cloudflare-deploy/references/hyperdrive/configuration.md:generic-credential-uri:138
+8acbf70e4c313749242503fca3a0e9e82e1e7cfc:.agents/skills/cloudflare-deploy/references/hyperdrive/configuration.md:generic-credential-uri:148
+8acbf70e4c313749242503fca3a0e9e82e1e7cfc:.agents/skills/cloudflare-deploy/references/hyperdrive/configuration.md:generic-credential-uri:151
+8acbf70e4c313749242503fca3a0e9e82e1e7cfc:.agents/skills/cloudflare-deploy/references/hyperdrive/configuration.md:generic-credential-uri:27
+8acbf70e4c313749242503fca3a0e9e82e1e7cfc:.agents/skills/cloudflare-deploy/references/hyperdrive/configuration.md:generic-credential-uri:40
+8acbf70e4c313749242503fca3a0e9e82e1e7cfc:.agents/skills/cloudflare-deploy/references/hyperdrive/configuration.md:generic-password:127
+8acbf70e4c313749242503fca3a0e9e82e1e7cfc:.agents/skills/cloudflare-deploy/references/hyperdrive/README.md:generic-credential-uri:25
+8acbf70e4c313749242503fca3a0e9e82e1e7cfc:.agents/skills/cloudflare-deploy/references/network-interconnect/configuration.md:generic-password:36
+8acbf70e4c313749242503fca3a0e9e82e1e7cfc:.agents/skills/cloudflare-deploy/references/pipelines/api.md:curl-auth-header:113
+8acbf70e4c313749242503fca3a0e9e82e1e7cfc:.agents/skills/cloudflare-deploy/references/secrets-store/patterns.md:generic-password:194
+8acbf70e4c313749242503fca3a0e9e82e1e7cfc:.agents/skills/figma-implement-design/SKILL.md:generic-api-key:177
+8acbf70e4c313749242503fca3a0e9e82e1e7cfc:.agents/skills/figma-implement-design/SKILL.md:generic-api-key:178
+8acbf70e4c313749242503fca3a0e9e82e1e7cfc:.agents/skills/figma-implement-design/SKILL.md:generic-api-key:179
+8acbf70e4c313749242503fca3a0e9e82e1e7cfc:.agents/skills/figma-implement-design/SKILL.md:generic-api-key:194
+8acbf70e4c313749242503fca3a0e9e82e1e7cfc:.agents/skills/figma-implement-design/SKILL.md:generic-api-key:195
+8acbf70e4c313749242503fca3a0e9e82e1e7cfc:.agents/skills/figma-implement-design/SKILL.md:generic-api-key:197
+8acbf70e4c313749242503fca3a0e9e82e1e7cfc:.agents/skills/figma-implement-design/SKILL.md:generic-api-key:198
+8acbf70e4c313749242503fca3a0e9e82e1e7cfc:.agents/skills/figma-implement-design/SKILL.md:generic-api-key:57
+8acbf70e4c313749242503fca3a0e9e82e1e7cfc:.agents/skills/maestro/references/flow-patterns.md:generic-password:28

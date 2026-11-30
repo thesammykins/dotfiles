@@ -86,6 +86,12 @@ if [[ ! -e "$HOME/.gitconfig" ]]; then
     run touch "$HOME/.gitconfig"
 fi
 
+# Scan staged changes for secrets before each commit to this public repo.
+if [[ "$(git -C "$DOTFILES" config core.hooksPath 2>/dev/null)" != .githooks ]]; then
+    run git -C "$DOTFILES" config core.hooksPath .githooks
+    echo "secret scan runs before each dotfiles commit"
+fi
+
 # ~/.ssh/config stays this Mac's own (Rex and OrbStack write to it too), so
 # include the tracked tailnet hosts instead of linking it. ssh takes the first
 # value it sees, so the include goes at the top.

@@ -38,8 +38,13 @@ see that repo's AGENTS.md for the questions to ask before setting up a Mac.
 
 ```bash
 mise run check
+mise run secrets
 DOTFILES_DRY_RUN=1 bash scripts/install.sh
 ```
+
+The repo is public. `install.sh` points `core.hooksPath` at `.githooks`, whose
+pre-commit hook refuses staged secrets (betterleaks). `.betterleaksignore`
+holds known false positives by fingerprint.
 
 ## Standing approvals
 

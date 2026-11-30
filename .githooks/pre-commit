@@ -1,0 +1,10 @@
+#!/bin/sh
+# This repo is public: refuse a commit whose staged changes contain a secret.
+# install.sh points core.hooksPath here. Known false positives live in
+# .betterleaksignore; mark a deliberate one inline with `betterleaks:allow`.
+cd "$(git rev-parse --show-toplevel)" || exit 1
+if ! command -v mise >/dev/null 2>&1; then
+    echo "pre-commit: mise is missing, so the secret scan cannot run." >&2
+    exit 1
+fi
+exec mise exec betterleaks -- betterleaks git --pre-commit --staged --redact --no-banner .
