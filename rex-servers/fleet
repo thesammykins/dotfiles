@@ -13,7 +13,8 @@
 set -uo pipefail
 
 DIR="$(cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# Each host's address comes from its ssh:// endpoint in `rex hosts`, by label.
+# Each host's machine comes from its first endpoint in `rex hosts`, by label,
+# whether that is its tailnet listener or ssh://. Files go over ssh as root.
 declare -A LABEL=([laconia]="Laconia (SYD VPS)" [ganymede]=Ganymede)
 declare -A SSH API
 GO_BEGIN="# BEGIN rex-servers, managed by dotfiles rex-servers/fleet"
@@ -25,13 +26,15 @@ fail() { echo "  FAIL  $1"; failed=1; }
 check() { local what=$1; shift; if "$@" >/dev/null 2>&1; then pass "$what"; else fail "$what"; fi; }
 on() { ssh -o ConnectTimeout=15 -o BatchMode=yes "${SSH[$1]}" "${@:2}"; }
 resolve() {
-    local endpoint
+    local endpoint addr
     endpoint=$(rex hosts --json 2>/dev/null | jq -r --arg label "${LABEL[$1]}" \
-        '.hosts[] | select(.host.label == $label) | .host.endpoints[] | select(startswith("ssh://"))' | head -n 1)
-    [[ -n "$endpoint" ]] || return 1
-    SSH[$1]=${endpoint#ssh://}
-    local addr=${SSH[$1]#*@}
-    API[$1]=http://${addr%%:*}:7297
+        '.hosts[] | select(.host.label == $label) | .host.endpoints[0]')
+    [[ -n "$endpoint" && "$endpoint" != null ]] || return 1
+    addr=${endpoint#*://}
+    addr=${addr#*@}
+    addr=${addr%%[:/]*}
+    SSH[$1]=root@$addr
+    API[$1]=http://$addr:7297
 }
 same_file() { [[ "$(on "$1" "sha256sum < '$3'" | cut -d' ' -f1)" == "$(shasum -a 256 < "$2" | cut -d' ' -f1)" ]]; }
 
@@ -101,7 +104,7 @@ esac
 for host in "${hosts[@]}"; do
     [[ -n "${LABEL[$host]:-}" ]] || { echo "unknown host $host (known: ${!LABEL[*]})" >&2; failed=1; continue; }
     echo "$action $host"
-    resolve "$host" || { fail "no ssh:// endpoint for \"${LABEL[$host]}\" in rex hosts"; continue; }
+    resolve "$host" || { fail "no endpoint for \"${LABEL[$host]}\" in rex hosts"; continue; }
     if [[ $action == apply ]]; then
         if "apply_$host"; then pass "applied"; else fail "apply"; fi
     else
