@@ -1,0 +1,6 @@
+[Unit]
+Description=Upgrade Rex and restart the idle personal server onto it
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/rex-update

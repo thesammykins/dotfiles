@@ -1,0 +1,111 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC2329  # apply_HOST and verify_HOST are called by name.
+# Applies and verifies the Rex server setup of each Linux host in this folder.
+# Each host is handled on its own, so one can be re-checked or re-applied
+# without touching the others.
+#
+#   rex-servers/fleet verify [HOST...]   check hosts (all when none given)
+#   rex-servers/fleet apply HOST...      copy this folder's files to hosts
+#
+# apply never restarts a Rex server, because a restart ends the programs in
+# its sessions. Each host's own update job moves an idle server onto the
+# installed version. The Macs need nothing here: Rex for Mac updates itself.
+set -uo pipefail
+
+DIR="$(cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# Each host's address comes from its ssh:// endpoint in `rex hosts`, by label.
+declare -A LABEL=([laconia]="Laconia (SYD VPS)" [ganymede]=Ganymede)
+declare -A SSH API
+GO_BEGIN="# BEGIN rex-servers, managed by dotfiles rex-servers/fleet"
+GO_END="# END rex-servers"
+
+failed=0
+pass() { echo "  ok    $1"; }
+fail() { echo "  FAIL  $1"; failed=1; }
+check() { local what=$1; shift; if "$@" >/dev/null 2>&1; then pass "$what"; else fail "$what"; fi; }
+on() { ssh -o ConnectTimeout=15 -o BatchMode=yes "${SSH[$1]}" "${@:2}"; }
+resolve() {
+    local endpoint
+    endpoint=$(rex hosts --json 2>/dev/null | jq -r --arg label "${LABEL[$1]}" \
+        '.hosts[] | select(.host.label == $label) | .host.endpoints[] | select(startswith("ssh://"))' | head -n 1)
+    [[ -n "$endpoint" ]] || return 1
+    SSH[$1]=${endpoint#ssh://}
+    local addr=${SSH[$1]#*@}
+    API[$1]=http://${addr%%:*}:7297
+}
+same_file() { [[ "$(on "$1" "sha256sum < '$3'" | cut -d' ' -f1)" == "$(shasum -a 256 < "$2" | cut -d' ' -f1)" ]]; }
+
+apply_laconia() {
+    local d=$DIR/laconia
+    on laconia 'mkdir -p ~/.config/systemd/user/rex.service.d' &&
+        scp -q "$d/rex.service.d/tailnet.conf" "${SSH[laconia]}:.config/systemd/user/rex.service.d/tailnet.conf" &&
+        scp -q "$d/rex-update.service" "$d/rex-update.timer" "${SSH[laconia]}:.config/systemd/user/" &&
+        scp -q "$d/rex-update.sh" "${SSH[laconia]}:/usr/local/sbin/rex-update" &&
+        on laconia 'chmod 755 /usr/local/sbin/rex-update && systemctl --user daemon-reload &&
+            systemctl --user enable rex.service && systemctl --user enable --now rex-update.timer'
+}
+
+apply_ganymede() {
+    scp -q "$DIR/ganymede/rex-supervisor.sh" "${SSH[ganymede]}:/boot/config/rex/rex-supervisor.sh" &&
+        on ganymede "set -e
+            go=/boot/config/go
+            sed -i '\|^$GO_BEGIN\$|,\|^$GO_END\$|d' \$go
+            printf '%s\n' '$GO_BEGIN' \
+                'setsid /bin/bash /boot/config/rex/rex-supervisor.sh </dev/null >/dev/null 2>&1 &' \
+                '$GO_END' >> \$go
+            pkill -f '^/bin/bash /boot/config/rex/rex-supervisor.sh' || true
+            sleep 1
+            setsid /bin/bash /boot/config/rex/rex-supervisor.sh </dev/null >/dev/null 2>&1 &"
+}
+
+# The server runs the installed version, or waits for its sessions to close
+# before the host's update job restarts it; the listener answers from here.
+verify_common() {
+    local installed running sessions
+    { read -r installed; read -r running; read -r sessions; } < <(on "$1" 'rex version | sed -n "1s/^rex //p"
+        rex server status --autostart=false | sed -n "s/^version: //p; s/^sessions: //p"')
+    if [[ -n "$installed" && "$installed" == "$running" ]]; then
+        pass "server runs the installed $installed"
+    elif [[ "${sessions:-0}" -gt 0 ]]; then
+        pass "server runs $running; $installed waits for its $sessions open session(s) to close"
+    else
+        fail "server runs '${running:-nothing}' with no sessions, but '$installed' is installed"
+    fi
+    check "tailnet listener answers at ${API[$1]}" rex -S "${API[$1]}" whoami
+}
+
+verify_laconia() {
+    local d=$DIR/laconia
+    check "tailnet drop-in matches the repo" same_file laconia "$d/rex.service.d/tailnet.conf" .config/systemd/user/rex.service.d/tailnet.conf
+    check "update script matches the repo" same_file laconia "$d/rex-update.sh" /usr/local/sbin/rex-update
+    check "rex-update.timer is active" on laconia 'systemctl --user is-active rex-update.timer'
+    check "rex.service starts at boot" on laconia 'systemctl --user is-enabled rex.service'
+    verify_common laconia
+}
+
+verify_ganymede() {
+    check "supervisor on flash matches the repo" same_file ganymede "$DIR/ganymede/rex-supervisor.sh" /boot/config/rex/rex-supervisor.sh
+    check "go file starts the supervisor at boot" on ganymede "grep -qx '$GO_BEGIN' /boot/config/go"
+    check "supervisor is running" on ganymede 'pgrep -f "^/bin/bash /boot/config/rex/rex-supervisor.sh"'
+    verify_common ganymede
+}
+
+action=${1:-}
+shift || true
+hosts=("$@")
+case $action in
+verify) ((${#hosts[@]})) || hosts=(laconia ganymede) ;;
+apply) ((${#hosts[@]})) || { echo "apply needs a host: ${!LABEL[*]}" >&2; exit 2; } ;;
+*) sed -n '3,13s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;
+esac
+for host in "${hosts[@]}"; do
+    [[ -n "${LABEL[$host]:-}" ]] || { echo "unknown host $host (known: ${!LABEL[*]})" >&2; failed=1; continue; }
+    echo "$action $host"
+    resolve "$host" || { fail "no ssh:// endpoint for \"${LABEL[$host]}\" in rex hosts"; continue; }
+    if [[ $action == apply ]]; then
+        if "apply_$host"; then pass "applied"; else fail "apply"; fi
+    else
+        "verify_$host"
+    fi
+done
+exit $failed

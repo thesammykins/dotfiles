@@ -43,6 +43,13 @@ Remote hosts are not tracked here. Each Mac follows one Rex server, its home,
 for hosts and shortcuts: add hosts once on the home Mac, and point other
 devices at it with `rex home set <its Rex address>`.
 
+`rex-servers/` holds the Rex server setup of the Linux hosts: Laconia's
+systemd drop-in and daily update timer, and Ganymede's supervisor, which
+installs, updates and runs Rex there because Unraid has no systemd. Both
+listen on the machine's own Tailscale at port 7297 and only restart a server
+that has no sessions. `rex-servers/fleet apply HOST` copies a host's files,
+and `rex-servers/fleet verify [HOST]` checks one host or all of them.
+
 Every host on the tailnet (`100.*`, `*.ts.net`) logs in with the "SSH Key"
 item and nothing else: `.ssh/tailnet.conf`, which `install.sh` includes at the
 top of `~/.ssh/config`. A new host needs that item's public key
