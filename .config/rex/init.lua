@@ -125,23 +125,6 @@ rex.action{
 
 rex.bind("shift+cmd+m", "markdown")
 
--- rex-fingers: letter hints over paths, URLs and hashes. Its default
--- alt+f would shadow zsh's forward-word, so it lives on cmd+shift+h.
--- scripts/install-rex.sh puts the plugin at this pinned path.
-local fingers_lua = HOME .. "/.config/rex/plugins/rex-fingers/lua/rex-fingers/init.lua"
-local fingers_file = io.open(fingers_lua)
-if fingers_file then
-  fingers_file:close()
-  dofile(fingers_lua).setup{
-    binary     = HOME .. "/.local/bin/rex-fingers",
-    key        = "shift+cmd+h",
-    window_key = "alt+shift+cmd+h",
-    -- Draw hints in a floating pane: TUIs like Claude Code repaint over
-    -- hints drawn into the pane itself.
-    overlay    = "float",
-  }
-end
-
 -- Projects. Open a folder as its own session, laid out by where it lives.
 -- Opening a folder that already has a session goes back to that session.
 local L = rex.layout

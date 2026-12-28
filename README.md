@@ -35,8 +35,7 @@ for desktop profiles. After changing `init.lua`, run
 
 It also opens an agent beside the pane (Cmd-Shift-A: Claude Code, Codex,
 OpenCode or any typed command), previews Markdown with `mddog`
-(Cmd-Shift-M), shows `rex-fingers` hints over paths and URLs (Cmd-Shift-H),
-and opens a folder as its own session (Opt-Cmd-N; a repo's layout is `REPO` in
+(Cmd-Shift-M), and opens a folder as its own session (Opt-Cmd-N; a repo's layout is `REPO` in
 `init.lua`, which `cd` into a repo uses too). Ctrl-X Ctrl-O copies the last
 command's output and `explain` asks an agent about it.
 
