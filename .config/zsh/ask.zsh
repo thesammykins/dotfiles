@@ -170,6 +170,8 @@ _ask_is_prose() {
     [[ "$1" != *[\|\;\&\<\>\$\`]* ]] || return 1
     local first="${words[1]}"
     [[ "$first" != *[/=~]* ]] || return 1
+    # Already going to an agent; explain is a one-off and must stay one.
+    [[ "$first" != (ask|explain) ]] || return 1
     # what, which and who are also commands, but rarely take three arguments.
     if [[ "${(L)first}" == (how|what|why|when|where|who|which) ]] &&
         [[ "$1" == *'?'* || $#words -ge 4 ]]; then
