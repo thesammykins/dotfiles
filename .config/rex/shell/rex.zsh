@@ -23,7 +23,7 @@ autoload -Uz add-zsh-hook edit-command-line
 (( ${+REX_STATUS_IGNORE} )) || typeset -ga REX_STATUS_IGNORE=(
   vi vim nvim nano emacs hx less more man bat
   ssh mosh et tmux zellij
-  claude codex opencode amp ax ask
+  claude codex opencode amp ask
   top htop btop yazi lazygit tig fzf watch tail
   rex z zi cd explain
 )
@@ -53,8 +53,9 @@ _rex_duration() {
 _rex_preexec() {
   print -rn -- $'\e]133;C\a'
   _rex_cmd_ran=1
-  # explain asks about the command before it.
-  if [[ $1 == explain* ]]; then _rex_explaining=1; else _rex_explaining= _rex_last_cmd=$1; fi
+  # ask and explain are about the command before them.
+  if [[ $1 == (ask|explain)(|\ *) ]]; then _rex_explaining=1
+  else _rex_explaining= _rex_last_cmd=$1; unset _rex_last_out; fi
 
   # The program name: skip wrappers, VAR=value and separators like `X=1; cmd`,
   # and expand one level of alias.
@@ -130,9 +131,13 @@ _rex_save_command() {
 zle -N _rex_save_command
 bindkey '^X^A' _rex_save_command
 
-# The last command's output, taken from this pane's scrollback: everything after
-# the line holding the prompt and that command, less the prompt now on screen.
+# Puts the last command's output in REPLY, taken from this pane's scrollback:
+# everything after the line holding the prompt and that command, less the prompt
+# now on screen. Kept until the next command, so a second ask or explain doesn't
+# pick up the first one's answer.
 _rex_last_output() {
+  [[ -n $_rex_last_cmd ]] || { print -u2 'No command has run here yet.'; return 1 }
+  if (( $+_rex_last_out )); then REPLY=$_rex_last_out; return; fi
   local shown="${(%%)${(e)PROMPT}}" esc=$'\e' bel=$'\a'
   # Drop colours (CSI) and marks (OSC), leaving the prompt as it reads on screen.
   shown=$(print -rn -- "$shown" | sed -E "s/${esc}\\][^${bel}]*${bel}//g; s/${esc}\\[[0-9;?]*[A-Za-z]//g")
@@ -144,33 +149,32 @@ _rex_last_output() {
   local start=${packed[(I)${(b)mark}*]}
   (( start )) || { print -u2 'The last command is no longer in the scrollback.'; return 1 }
   local -a out=("${(@)lines[start+$#typed,-$#shown_lines-1]}")
-  print -rl -- "${out[@]}"
+  typeset -g _rex_last_out="${(F)out}"
+  REPLY=$_rex_last_out
 }
 
 # Ctrl-X Ctrl-O copies it.
 _rex_copy_output() {
-  local out
-  [[ -n $_rex_last_cmd ]] || { zle -M 'No command has run here yet'; return }
-  out=$(_rex_last_output 2>&1) || { zle -M "$out"; return }
-  [[ -n $out ]] || { zle -M 'That command printed nothing'; return }
-  print -rn -- "$out" | pbcopy && zle -M "Copied ${#${(f)out}} lines from: ${_rex_last_cmd%%$'\n'*}"
+  local REPLY
+  _rex_last_output 2>/dev/null || { zle -M "The last command's output isn't available"; return }
+  [[ -n $REPLY ]] || { zle -M 'That command printed nothing'; return }
+  print -rn -- "$REPLY" | pbcopy && zle -M "Copied ${#${(f)REPLY}} lines from: ${_rex_last_cmd%%$'\n'*}"
 }
 zle -N _rex_copy_output
 bindkey '^X^O' _rex_copy_output
 
-# explain [QUESTION] asks the agent behind `ask` about it. Only the end is
-# sent, where errors are.
+# explain [QUESTION] gives a one-off answer about it; `ask` opens a session to
+# keep going. Only the end is sent, where errors are.
 explain() {
-  local out
-  [[ -n $_rex_last_cmd ]] || { print -u2 'explain: no command has run here yet'; return 1 }
-  out=$(_rex_last_output) || return
+  local REPLY
+  _rex_last_output || return
   _ask_run answer "${*:-What happened here, and what should I do next?}
 
 Command (exit status $_rex_last_status), run in $PWD:
 $_rex_last_cmd
 
 Its output:
-$(print -r -- "$out" | tail -n 200)"
+$(print -r -- "$REPLY" | tail -n 200)"
 }
 alias explain='noglob explain'
 

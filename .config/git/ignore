@@ -53,3 +53,5 @@ DerivedData/
 xcuserdata/
 
 **/.claude/.cc-writes/
+
+**/.claude/settings.local.json

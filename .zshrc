@@ -148,7 +148,7 @@ keys() {
         'Esc, then c       Pick a directory and change into it' \
         'Right arrow       Accept a suggestion at end of line' \
         '# DESCRIPTION     Enter swaps it for a suggested command' \
-        'ask QUESTION      One-shot answer from an agent, read-only' \
+        'ask QUESTION      Open an agent here with your question and shell context' \
         'z NAME / zi       Jump to / pick a visited directory' \
         'll / lt           Detailed listing / two-level tree' \
         'gs / gd / gl      Git status / diff / history' \
@@ -156,11 +156,10 @@ keys() {
         'btop              System monitor' \
         'vrun CMD          Run CMD with secrets from varlock'
     [[ "$TERM_PROGRAM" == rex ]] && printf '%s\n' \
-        'ax TASK           Hand a task to an agent in a split below' \
         'Ctrl-Shift-R      Saved commands (Ctrl-A add, Ctrl-D delete, Ctrl-E edit)' \
         'Ctrl-X Ctrl-A     Save the typed line as a saved command' \
         'Ctrl-X Ctrl-O     Copy the last command'\''s output' \
-        'explain           Ask an agent about the last command' \
+        'explain           One-off answer about the last command' \
         'Ctrl-X Ctrl-E     Edit the command line in $EDITOR' \
         'Cmd-Up / Cmd-Down Jump to previous / next prompt' \
         'Cmd-B             Files in fresh beside this pane' \

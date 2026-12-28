@@ -37,7 +37,7 @@ It also opens an agent beside the pane (Cmd-Shift-A: Claude Code, Codex,
 OpenCode or any typed command), previews Markdown with `mddog`
 (Cmd-Shift-M), and opens a folder as its own session (Opt-Cmd-N; a repo's layout is `REPO` in
 `init.lua`, which `cd` into a repo uses too). Ctrl-X Ctrl-O copies the last
-command's output and `explain` asks an agent about it.
+command's output and `explain` gives a one-off answer about it.
 
 Remote hosts are not tracked here. Each Mac follows one Rex server, its home,
 for hosts and shortcuts: add hosts once on the home Mac, and point other
@@ -63,8 +63,9 @@ When a Mac's own 1Password is down, its ssh (`tailnet.conf`) and commit signing
 if there is one. Macs set up before the `fleet` command was retired still
 forward from `local.fleet-agent.*` launchd jobs; nothing here creates new ones.
 
-`ask QUESTION` and a line starting with `# ` send plain English to Claude Code,
-Codex or OpenCode; see `.config/zsh/ask.zsh` for the settings.
+`ask QUESTION` opens Claude Code, Codex or OpenCode in this terminal with the
+question, recent commands and the last output. A line starting with `# ` becomes
+a suggested command. See `.config/zsh/ask.zsh` for the settings.
 
 ## Brewfile tiers
 
