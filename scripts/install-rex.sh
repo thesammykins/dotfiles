@@ -16,7 +16,7 @@
 set -euo pipefail
 
 # SUFeedURL from the app's Info.plist.
-FEED="https://blob.superlogical.com/public/rex-app/preview-arm64/appcast.xml"
+FEED="https://blob.superlogical.com/public/rex-app/stable-arm64/appcast.xml"
 # Superlogical, Inc. The app must be signed by this team and notarized.
 TEAM_ID="AG92C3PT77"
 # The app was "Rex Beta" until preview.32 renamed it "Rex"; an installed copy

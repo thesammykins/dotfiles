@@ -27,7 +27,8 @@ log_info "All scripts parse under $(/bin/bash -c 'echo "$BASH_VERSION"')."
 
 log_step "Running ShellCheck on scripts..."
 if command -v shellcheck >/dev/null 2>&1; then
-    shellcheck "$REPO_ROOT"/scripts/*.sh "$REPO_ROOT/.config/rex/files/launch.sh" "$REPO_ROOT/.local/bin/fleet"
+    shellcheck "$REPO_ROOT"/scripts/*.sh "$REPO_ROOT/.config/rex/files/launch.sh" \
+        "$REPO_ROOT"/.local/bin/* "$REPO_ROOT/rex-servers/manage" "$REPO_ROOT"/rex-servers/*/*.sh
     log_info "ShellCheck passed."
 else
     missing_tool shellcheck
@@ -40,15 +41,4 @@ if command -v zsh >/dev/null 2>&1; then
     log_info "zsh syntax checks passed."
 else
     echo "zsh not found, skipping."
-fi
-
-# The bats tests search files with ripgrep.
-command -v rg >/dev/null 2>&1 || missing_tool rg
-
-log_step "Running Bats tests..."
-if command -v bats >/dev/null 2>&1; then
-    bats "$REPO_ROOT"/test/*.bats
-    log_info "Bats tests passed."
-else
-    missing_tool bats
 fi

@@ -1,7 +1,8 @@
 # Dotfiles
 
 Shell and app config, Brewfile tiers and shared agent instructions for Sammy's
-Macs. The checkout lives at `~/repos/dotfiles`;
+Macs. The checkout lives at `~/.dotfiles`,
+on the startup disk: `~/repos` mounts after login programs such as Rex start;
 [`new-mac`](https://github.com/thesammykins/new-mac) installs and updates it:
 
 ```bash
@@ -35,9 +36,9 @@ for desktop profiles. After changing `init.lua`, run
 It also opens an agent beside the pane (Cmd-Shift-A: Claude Code, Codex,
 OpenCode or any typed command), previews Markdown with `mddog`
 (Cmd-Shift-M), shows `rex-fingers` hints over paths and URLs (Cmd-Shift-H),
-opens a page in `terminal-browser` (Cmd-Shift-K), and opens a folder as its
-own session, laid out by where it lives (Opt-Cmd-N; the rules are `LAYOUTS`
-in `init.lua`). `scripts/install-rex.sh` installs `rex-fingers`.
+and opens a folder as its own session (Opt-Cmd-N; a repo's layout is `REPO` in
+`init.lua`, which `cd` into a repo uses too). Ctrl-X Ctrl-O copies the last
+command's output and `explain` asks an agent about it.
 
 Remote hosts are not tracked here. Each Mac follows one Rex server, its home,
 for hosts and shortcuts: add hosts once on the home Mac, and point other
@@ -47,8 +48,8 @@ devices at it with `rex home set <its Rex address>`.
 systemd drop-in and daily update timer, and Ganymede's supervisor, which
 installs, updates and runs Rex there because Unraid has no systemd. Both
 listen on the machine's own Tailscale at port 7297 and only restart a server
-that has no sessions. `rex-servers/fleet apply HOST` copies a host's files,
-and `rex-servers/fleet verify [HOST]` checks one host or all of them.
+that has no sessions. `rex-servers/manage apply HOST` copies a host's files,
+and `rex-servers/manage verify [HOST]` checks one host or all of them.
 
 Every host on the tailnet (`100.*`, `*.ts.net`) logs in with the "SSH Key"
 item and nothing else: `.ssh/tailnet.conf`, which `install.sh` includes at the
@@ -58,10 +59,10 @@ login is off for these hosts, so a Rex login before 1Password is running fails
 at once and retries instead of hanging on a password prompt.
 A Mac can add its Secure Enclave key as a fallback for when 1Password is locked,
 in its own `~/.ssh/config`; see `docs/device-authentication.md`.
-`fleet agent` (`.local/bin/fleet`) forwards this Mac's 1Password agent to
-every Rex host, one socket per Mac in `~/.fleet-agent/`. When a Mac's own
-1Password is down, its ssh (`tailnet.conf`) and commit signing
-(`git-ssh-sign`) use another Mac's forwarded agent instead.
+When a Mac's own 1Password is down, its ssh (`tailnet.conf`) and commit signing
+(`git-ssh-sign`) use an agent another Mac forwards to `~/.fleet-agent/*.sock`,
+if there is one. Macs set up before the `fleet` command was retired still
+forward from `local.fleet-agent.*` launchd jobs; nothing here creates new ones.
 
 `ask QUESTION` and a line starting with `# ` send plain English to Claude Code,
 Codex or OpenCode; see `.config/zsh/ask.zsh` for the settings.
@@ -116,31 +117,26 @@ new-mac creates this volume before cloning anything into `~/repos` (personal and
 work profiles), which is why the bootstrap clone above goes to
 `/tmp`. CI and minimal profiles use a plain `~/repos` folder. To move a project
 in by hand, `ditto` it into `~/repos`, verify it, run `mise trust` in it (mise
-trusts configs by real path), and rerun `scripts/install.sh` if it was this repo.
+trusts configs by real path).
 
 ## Checks
 
 ```bash
-mise run check
+mise run check                 # lint the scripts and shell config
+mise run doctor                # is this Mac's setup in effect?
+mise run doctor links rex      # only some of: links, rex, hosts, jobs
 ```
 
-`mise.toml` pins the two tools the checks need, bats and ShellCheck; mise
-installs them on first run. Homebrew installs no language runtimes or project
-tools: each project pins its own in its `mise.toml`.
+`mise.toml` pins the tools the checks need; mise installs them on first run.
+Homebrew installs no language runtimes or project tools: each project pins its
+own in its `mise.toml`.
 
 ## Orbs
 
 `.agents/setup` installs missing Linux validation tools and mise for Amp's cached
 orb snapshot. Warm runs reuse installed tools. It does not link dotfiles, install
 Homebrew tiers, or change disks. No resume hook or services are needed.
-
-`mise run check` runs the full suite, but `test/07-install.bats` requires macOS
-and the PATH tests in `test/02-mise.bats` assume `/opt/homebrew` exists. The
-installer's dry run also rejects Linux. In an orb, run the portable suites with:
-
-```bash
-mise exec -- bats test/05-repo-contract.bats test/08-brew-tiers.bats test/10-tool-storage.bats test/11-ask-and-rex.bats
-```
+`mise run check` works there; `install.sh` and `doctor` are macOS only.
 
 ## Device authentication
 

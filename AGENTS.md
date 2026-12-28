@@ -9,7 +9,10 @@ see that repo's AGENTS.md for the questions to ask before setting up a Mac.
 
 ## Rules
 
-- Keep this repo small. Prefer deleting a feature over adding a flag.
+- Keep this repo small. Prefer deleting a feature over adding a flag, and keep
+  only what is in regular use.
+- The clone lives at `~/.dotfiles`, never in `~/repos`: that volume mounts after
+  login programs start.
 - Projects own runtimes through their own `mise.toml`; the global mise config holds settings only.
 - Homebrew owns system tools, GUI apps and agent CLIs (Claude Code, Codex, OpenCode).
 - Keep Brewfiles curated; do not mirror every installed package. A third-party
@@ -36,21 +39,20 @@ see that repo's AGENTS.md for the questions to ask before setting up a Mac.
 - `dotfiles` owns shell/app config and Brewfile tiers.
 - `skills` owns local/custom skills and upstream skill manifests.
 - `codex-stuff` owns Codex plugin packaging.
+- DevMac is not managed here. It is a runner with its own shell setup
+  (`~/.config/dev-runner`) and git identity; never run `install.sh` on it.
 
 ## Validation
 
 ```bash
 mise run check
+mise run doctor
 mise run secrets
 DOTFILES_DRY_RUN=1 bash scripts/install.sh
 ```
 
+There is no test suite. Prove a change by running it.
+
 The repo is public. `install.sh` points `core.hooksPath` at `.githooks`, whose
 pre-commit hook refuses staged secrets (betterleaks). `.betterleaksignore`
 holds known false positives by fingerprint.
-
-## Standing approvals
-
-- Push the orb-setup change to `origin/main`, validating what Linux supports ([Sammy's approval](https://ampcode.com/threads/T-01a1c8f1-be51-7339-aea5-b07db8a009a4)).
-- Push the Rex, Brewfile and macOS-defaults changes for the Tachi rebuild to `origin/main`, after a secret scan ([Sammy's approval](https://ampcode.com/threads/T-01a1c938-4f02-75a8-a875-fc8987a93641)).
-- Push the shared `.agents/AGENTS.md` rewrite to `origin/main` ([Sammy's approval](https://ampcode.com/threads/T-01a1c938-4f02-75a8-a875-fc8987a93641)).

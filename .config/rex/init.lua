@@ -125,57 +125,6 @@ rex.action{
 
 rex.bind("shift+cmd+m", "markdown")
 
--- A real browser in a split (terminal-browser draws pages with kitty
--- graphics). Asks for a URL, or a file or localhost port.
-rex.action{
-  name     = "browser",
-  title    = "Open Browser…",
-  keywords = "web url browse terminal-browser localhost",
-  args     = { url = "string?" },
-  run      = function(ctx, args)
-    local url = args.url or rex.ui.input{ title = "Open in browser", placeholder = "URL, file or localhost:3000" }
-    if url == nil then return end
-    split_beside(ctx, "browser", "terminal-browser open " .. string.format("%q", url), 0.5)
-  end,
-}
-
-rex.bind("shift+cmd+k", "browser")
-
--- A Mac's screen in a split, drawn with kitty graphics by krd over ssh
--- (github.com/zzjcool/krd, installed on that Mac in ~/.local/bin). Lists
--- the ssh hosts from `rex hosts`; Ctrl-\ quits.
-local function ssh_hosts()
-  local out = rex.exec{ HOME .. "/.local/bin/rex", "hosts", "list", "--json" }
-  local ok, list = pcall(rex.json.decode, out and out.stdout or "")
-  local items = {}
-  for _, h in ipairs(ok and list and list.hosts or {}) do
-    for _, e in ipairs(h.host.endpoints or {}) do
-      local dest = e:match("^ssh://(.+)$")
-      if dest then items[#items + 1] = { id = dest, title = h.host.label } break end
-    end
-  end
-  return items
-end
-
-rex.action{
-  name     = "screen",
-  title    = "View Screen…",
-  keywords = "screen share remote desktop vnc mac krd view",
-  args     = { host = "string?" },
-  run      = function(ctx, args)
-    local dest = args.host
-    if dest == nil then
-      dest = rex.ui.pick{ title = "View screen", placeholder = "Host", items = ssh_hosts() }
-      if dest == nil then return end
-    end
-    local host, port = dest:match("^(.-):(%d+)$")
-    local target = port and ("-p " .. port .. " " .. host) or dest
-    split_beside(ctx, "screen", "ssh -t " .. target .. " '\"$HOME\"/.local/bin/krd'", 0.6)
-  end,
-}
-
-rex.bind("alt+cmd+v", "screen")
-
 -- rex-fingers: letter hints over paths, URLs and hashes. Its default
 -- alt+f would shadow zsh's forward-word, so it lives on cmd+shift+h.
 -- scripts/install-rex.sh puts the plugin at this pinned path.
@@ -193,28 +142,52 @@ if fingers_file then
   }
 end
 
--- Projects. Open a folder as its own session, laid out by where it lives:
--- the first LAYOUTS entry whose root contains the folder wins. Opening a
--- folder that already has a session goes back to that session instead.
+-- Projects. Open a folder as its own session, laid out by where it lives.
+-- Opening a folder that already has a session goes back to that session.
 local L = rex.layout
 
 local function pane(dir, input)
   return L.block{
     flavor  = SHELL,
-    options = { cwd = dir, initial_input = input and (input .. "\n") or nil },
+    options = { cwd = dir, initial_input = input and input ~= "" and (input .. "\n") or nil },
   }
 end
 
-local LAYOUTS = {
-  -- A repo: agent on the left, shell over files on the right.
-  { root = HOME .. "/repos/", layout = function(dir)
-      return L.horizontal(0.55, pane(dir, "claude"), L.vertical(0.5, pane(dir), pane(dir, "yazi")))
-    end },
-  -- Anywhere else: a shell beside files.
-  { root = "/", layout = function(dir)
-      return L.horizontal(0.6, pane(dir), pane(dir, "yazi"))
-    end },
+-- A repo is an agent on the left, and a shell over files on the right.
+-- This is the only definition: Opt-Cmd-N builds a new session from it, and cd
+-- into a repo (shell/rex.zsh) arranges it around the pane you are in.
+local REPOS = HOME .. "/repos/"
+local REPO  = { agent = "claude", files = "yazi", agent_width = 0.55, shell_height = 0.5 }
+
+local function repo_session(dir)
+  return L.horizontal(REPO.agent_width, pane(dir, REPO.agent),
+    L.vertical(REPO.shell_height, pane(dir), pane(dir, REPO.files)))
+end
+
+rex.action{
+  name  = "repo_layout",
+  title = "Lay Out Repo Here",
+  args  = { block = "string?", dir = "string?", agent = "string?" },
+  run   = function(ctx, args)
+    local anchor = args.block or ctx.block_id
+    local dir    = args.dir or focused_dir(ctx)
+    local agent  = args.agent or REPO.agent
+    local function split(side, direction, ratio, input)
+      local _, err = rex.session.new_split{
+        anchor_id = anchor, side = side, direction = direction, ratio = ratio,
+        layout = pane(dir, input),
+      }
+      if err ~= nil then error(err, 0) end
+    end
+    if agent ~= "" then split("before", "horizontal", REPO.agent_width, agent) end
+    split("after", "vertical", REPO.shell_height, REPO.files)
+  end,
 }
+
+-- Anywhere else: a shell beside files.
+local function folder_session(dir)
+  return L.horizontal(0.6, pane(dir), pane(dir, REPO.files))
+end
 
 local function open_project(dir)
   dir = dir:gsub("/$", "")
@@ -226,17 +199,13 @@ local function open_project(dir)
       return
     end
   end
-  for _, rule in ipairs(LAYOUTS) do
-    if (dir .. "/"):sub(1, #rule.root) == rule.root then
-      local created, err = rex.call("session.create", {
-        label = label,
-        initial_windows = { { window_label = label, layout = rule.layout(dir) } },
-      })
-      if err ~= nil then error(err, 0) end
-      rex.client.queue("session.select", { session_id = created.session_id })
-      return
-    end
-  end
+  local layout = (dir .. "/"):sub(1, #REPOS) == REPOS and repo_session or folder_session
+  local created, err = rex.call("session.create", {
+    label = label,
+    initial_windows = { { window_label = label, layout = layout(dir) } },
+  })
+  if err ~= nil then error(err, 0) end
+  rex.client.queue("session.select", { session_id = created.session_id })
 end
 
 rex.action{

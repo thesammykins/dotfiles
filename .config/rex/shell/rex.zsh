@@ -10,6 +10,7 @@
 #    and tests.
 # 3. Current directory (OSC 7), which starship doesn't send either.
 # 4. Ctrl-X Ctrl-E opens the command line in $EDITOR.
+# 5. Ctrl-X Ctrl-O copies the last command's output; `explain` asks about it.
 
 [[ -o interactive ]] || return 0
 
@@ -24,10 +25,10 @@ autoload -Uz add-zsh-hook edit-command-line
   ssh mosh et tmux zellij
   claude codex opencode amp ax ask
   top htop btop yazi lazygit tig fzf watch tail
-  rex z zi cd
+  rex z zi cd explain
 )
 
-typeset -g _rex_cmd_ran= _rex_status_start= _rex_status_cmd= _rex_status_app=
+typeset -g _rex_last_cmd= _rex_last_status= _rex_explaining= _rex_cmd_ran= _rex_status_start= _rex_status_cmd= _rex_status_app=
 
 _rex_osc7501() {
   # $1 state, $2 app, $3 optional message (base64 so it can't break the sequence).
@@ -52,6 +53,8 @@ _rex_duration() {
 _rex_preexec() {
   print -rn -- $'\e]133;C\a'
   _rex_cmd_ran=1
+  # explain asks about the command before it.
+  if [[ $1 == explain* ]]; then _rex_explaining=1; else _rex_explaining= _rex_last_cmd=$1; fi
 
   # The program name: skip wrappers, VAR=value and separators like `X=1; cmd`,
   # and expand one level of alias.
@@ -77,6 +80,7 @@ _rex_precmd() {
   if [[ -n $_rex_cmd_ran ]]; then
     print -rn -- $'\e]133;D;'"$ret"$'\a'
     _rex_cmd_ran=
+    [[ -n $_rex_explaining ]] || _rex_last_status=$ret
   fi
 
   if [[ -n $_rex_status_start ]]; then
@@ -126,33 +130,70 @@ _rex_save_command() {
 zle -N _rex_save_command
 bindkey '^X^A' _rex_save_command
 
+# The last command's output, taken from this pane's scrollback: everything after
+# the line holding the prompt and that command, less the prompt now on screen.
+_rex_last_output() {
+  local shown="${(%%)${(e)PROMPT}}" esc=$'\e' bel=$'\a'
+  # Drop colours (CSI) and marks (OSC), leaving the prompt as it reads on screen.
+  shown=$(print -rn -- "$shown" | sed -E "s/${esc}\\][^${bel}]*${bel}//g; s/${esc}\\[[0-9;?]*[A-Za-z]//g")
+  local -a shown_lines=("${(@f)shown}") typed=("${(@f)_rex_last_cmd}") lines
+  lines=("${(@f)$(rex capture -b "$REX_BLOCK" --trim --unwrap)}")
+  # Compare without spaces: HIST_REDUCE_BLANKS squeezes them in the command.
+  local -a packed=("${(@)lines// /}")
+  local mark="${shown_lines[-1]// /}${typed[1]// /}"
+  local start=${packed[(I)${(b)mark}*]}
+  (( start )) || { print -u2 'The last command is no longer in the scrollback.'; return 1 }
+  local -a out=("${(@)lines[start+$#typed,-$#shown_lines-1]}")
+  print -rl -- "${out[@]}"
+}
+
+# Ctrl-X Ctrl-O copies it.
+_rex_copy_output() {
+  local out
+  [[ -n $_rex_last_cmd ]] || { zle -M 'No command has run here yet'; return }
+  out=$(_rex_last_output 2>&1) || { zle -M "$out"; return }
+  [[ -n $out ]] || { zle -M 'That command printed nothing'; return }
+  print -rn -- "$out" | pbcopy && zle -M "Copied ${#${(f)out}} lines from: ${_rex_last_cmd%%$'\n'*}"
+}
+zle -N _rex_copy_output
+bindkey '^X^O' _rex_copy_output
+
+# explain [QUESTION] asks the agent behind `ask` about it. Only the end is
+# sent, where errors are.
+explain() {
+  local out
+  [[ -n $_rex_last_cmd ]] || { print -u2 'explain: no command has run here yet'; return 1 }
+  out=$(_rex_last_output) || return
+  _ask_run answer "${*:-What happened here, and what should I do next?}
+
+Command (exit status $_rex_last_status), run in $PWD:
+$_rex_last_cmd
+
+Its output:
+$(print -r -- "$out" | tail -n 200)"
+}
+alias explain='noglob explain'
+
 # cd into a repo (a folder directly in ~/repos) from a pane that is alone in
-# its tab lays the tab out like Opt-Cmd-N does: the agent on the left, this
-# shell top right, yazi below it, and the tab named after the repo. Once per
-# shell, and never in a tab that is already split. REX_REPO_AGENT picks the
-# agent (empty for none); REX_REPO_LAYOUT=0 turns it off.
+# its tab lays the tab out like Opt-Cmd-N does and names it after the repo; the
+# layout itself is repo_layout in init.lua. Once per shell, and never in a tab
+# that is already split. REX_REPO_AGENT picks the agent (empty for none);
+# REX_REPO_LAYOUT=0 turns it off.
 _rex_repo_layout() {
   [[ ${REX_REPO_LAYOUT:-1} != 0 && -n $REX_BLOCK && -z $_rex_laid_out ]] || return
   [[ ${PWD:h} == $HOME/repos && ${PWD:t} != .* ]] || return
   (( $+commands[rex] && $+commands[jq] )) || return
   typeset -g _rex_laid_out=1
-  local dir=$PWD agent=${REX_REPO_AGENT-claude}
+  local dir=$PWD
+  local -a agent=(${REX_REPO_AGENT+"agent=$REX_REPO_AGENT"})
   {
     local win
     win=$(rex block ls --json | jq -er --arg b "$REX_BLOCK" '
       [.blocks[] | select(.placement == "placed")] as $all
       | ($all[] | select(.block_id == $b) | .window_id) as $w
       | select([$all[] | select(.window_id == $w)] | length == 1) | $w') || return
-    rex window rename "$win" "${dir:t}" >/dev/null
-    _rex_split() { # $1 side, $2 direction, $3 ratio, $4 command typed into the new shell
-      rex api call -s "$REX_BLOCK" session.new_split "$(jq -n --arg a "$REX_BLOCK" --arg cwd "$dir" \
-        --arg side "$1" --arg dir "$2" --argjson r "$3" --arg in "$4" '{
-          anchor_id: $a, side: $side, direction: $dir, ratio: $r,
-          layout: {block: {flavor: "com.superlogical.terminal.shell",
-                           options: ({cwd: $cwd} + (if $in == "" then {} else {initial_input: ($in + "\n")} end))}}}')" >/dev/null
-    }
-    [[ -n $agent ]] && _rex_split before horizontal 0.55 "$agent"
-    _rex_split after vertical 0.5 yazi
+    rex window rename "$win" "${dir:t}"
+    rex do -b "$REX_BLOCK" repo_layout "block=$REX_BLOCK" "dir=$dir" "${agent[@]}"
   } &>/dev/null &!
 }
 add-zsh-hook chpwd _rex_repo_layout

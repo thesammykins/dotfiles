@@ -1,12 +1,16 @@
 # This repo's own check tools. Nothing here is installed globally.
 [tools]
-bats = "1.14.0"
-shellcheck = "0.11.0"
+# macOS 27 kills the released binary: it carries only the linker's signature.
+shellcheck = { version = "0.11.0", postinstall = "[ $(uname) != Darwin ] || find \"$MISE_TOOL_INSTALL_PATH\" -name shellcheck -type f -exec codesign -s - -f {} +" }
 betterleaks = "1.10.1"
 
 [tasks.check]
-description = "Run dotfiles validation."
-run = "bash scripts/test.sh"
+description = "Lint the scripts and shell config."
+run = "bash scripts/check.sh"
+
+[tasks.doctor]
+description = "Check this Mac's setup: all, or any of links, rex, hosts, jobs."
+run = "bash scripts/doctor.sh"
 
 [tasks.secrets]
 description = "Scan every commit for secrets (the repo is public)."

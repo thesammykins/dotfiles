@@ -142,7 +142,7 @@ From a local Terminal, use the destination that already authenticates through
 1Password:
 
 ```sh
-bash ~/repos/dotfiles/scripts/ssh-enroll-device.sh admin@server.example.invalid
+bash ~/.dotfiles/scripts/ssh-enroll-device.sh admin@server.example.invalid
 ```
 
 An SSH host alias works too. An optional second argument selects a different

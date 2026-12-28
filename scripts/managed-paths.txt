@@ -18,6 +18,5 @@
 .ssh/ssh-key.pub
 .config/varlock/.env.schema
 .agents/AGENTS.md
-.local/bin/fleet
 .local/bin/fleet-agent-fallback
 .local/bin/git-ssh-sign

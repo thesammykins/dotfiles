@@ -3,7 +3,8 @@
 # Keep startup predictable. Machine-specific exports, paths, and aliases belong
 # in ~/.zshrc.local.
 
-export DOTFILES="${DOTFILES:-$HOME/repos/dotfiles}"
+# The clone this file is linked from, wherever it lives.
+export DOTFILES="${DOTFILES:-${${(%):-%x}:A:h}}"
 export EDITOR="${EDITOR:-vim}"
 typeset -U path PATH
 
@@ -158,6 +159,8 @@ keys() {
         'ax TASK           Hand a task to an agent in a split below' \
         'Ctrl-Shift-R      Saved commands (Ctrl-A add, Ctrl-D delete, Ctrl-E edit)' \
         'Ctrl-X Ctrl-A     Save the typed line as a saved command' \
+        'Ctrl-X Ctrl-O     Copy the last command'\''s output' \
+        'explain           Ask an agent about the last command' \
         'Ctrl-X Ctrl-E     Edit the command line in $EDITOR' \
         'Cmd-Up / Cmd-Down Jump to previous / next prompt' \
         'Cmd-B             Files in fresh beside this pane' \

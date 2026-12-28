@@ -4,8 +4,8 @@
 # Each host is handled on its own, so one can be re-checked or re-applied
 # without touching the others.
 #
-#   rex-servers/fleet verify [HOST...]   check hosts (all when none given)
-#   rex-servers/fleet apply HOST...      copy this folder's files to hosts
+#   rex-servers/manage verify [HOST...]   check hosts (all when none given)
+#   rex-servers/manage apply HOST...      copy this folder's files to hosts
 #
 # apply never restarts a Rex server, because a restart ends the programs in
 # its sessions. Each host's own update job moves an idle server onto the
@@ -17,6 +17,7 @@ DIR="$(cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # whether that is its tailnet listener or ssh://. Files go over ssh as root.
 declare -A LABEL=([laconia]="Laconia (SYD VPS)" [ganymede]=Ganymede)
 declare -A SSH API
+# Matches the block already in the go file, so its wording must not change.
 GO_BEGIN="# BEGIN rex-servers, managed by dotfiles rex-servers/fleet"
 GO_END="# END rex-servers"
 
