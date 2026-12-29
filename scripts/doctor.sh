@@ -35,6 +35,13 @@ check_links() {
         fail "dead link: $link -> $(readlink "$link")"; bad=1
     done < <(find "$HOME" "$HOME/.config" "$HOME/.local/bin" "$HOME/.claude" -maxdepth 1 -type l ! -exec test -e {} \; -print 2>/dev/null)
     [[ $bad == 1 ]] || ok "no dead links in ~, ~/.config, ~/.local/bin or ~/.claude"
+    # Commands left behind by removed apps, in the PATH a login shell gets.
+    bad=0
+    while IFS= read -r link; do
+        warn "dead command: $link -> $(readlink "$link")"; bad=1
+    done < <(zsh -lic 'print -rl -- $path' 2>/dev/null | grep -E "^($HOME|/usr/local|/opt/homebrew)/" | grep -vxF "$HOME/.local/bin" | sort -u |
+        while IFS= read -r dir; do [[ ! -d "$dir" ]] || find "$dir/" -maxdepth 1 -type l ! -exec test -e {} \; -print; done)
+    [[ $bad == 1 ]] || ok "no dead commands on PATH"
 }
 
 check_rex() {

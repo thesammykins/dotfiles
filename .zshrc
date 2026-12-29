@@ -5,7 +5,6 @@
 
 # The clone this file is linked from, wherever it lives.
 export DOTFILES="${DOTFILES:-${${(%):-%x}:A:h}}"
-export EDITOR="${EDITOR:-vim}"
 typeset -U path PATH
 
 # Login shells get Homebrew from ~/.zprofile; this covers interactive shells
@@ -19,6 +18,11 @@ fi
 
 # Homebrew first, then ~/.local/bin, then the system.
 path=(${HOMEBREW_PREFIX:+$HOMEBREW_PREFIX/bin} ${HOMEBREW_PREFIX:+$HOMEBREW_PREFIX/sbin} $HOME/.local/bin(N/) $path)
+
+if [[ -z "${EDITOR:-}" ]]; then
+    if (( $+commands[fresh] )); then export EDITOR=fresh; else export EDITOR=vim; fi
+fi
+export VISUAL="${VISUAL:-$EDITOR}"
 
 # Point ssh, ssh-add and git at the 1Password agent. Inside an SSH session,
 # keep any forwarded agent instead.
@@ -86,10 +90,6 @@ if command -v mise >/dev/null 2>&1; then
     eval "$(mise activate zsh)"
 fi
 
-if command -v direnv >/dev/null 2>&1; then
-    eval "$(direnv hook zsh)"
-fi
-
 if command -v fzf >/dev/null 2>&1; then
     # Atuin owns history search when installed; fzf owns files and directories.
     command -v atuin >/dev/null 2>&1 && export FZF_CTRL_R_COMMAND=''
@@ -126,6 +126,12 @@ alias gc='git commit'
 alias gp='git push'
 alias gd='git diff'
 alias gl='git log --oneline --graph --decorate'
+
+# Best video and audio as mp4 (mkv if they can't merge), sponsor segments cut,
+# metadata, chapters and English subtitles embedded, never a whole playlist.
+alias ytd='yt-dlp -f "bv*+ba/b" -S "res,codec,br" --merge-output-format mp4/mkv --sponsorblock-remove all --embed-metadata --embed-chapters --write-subs --sub-langs "en.*" --no-playlist'
+# Every installer-managed global skill in ~/.agents/.skill-lock.json.
+alias skills-update-all='npx skills update -g -y'
 
 if command -v eza >/dev/null 2>&1; then
     alias ls='eza --group-directories-first'

@@ -10,7 +10,6 @@ brew "zsh-completions"
 # Common CLI tools
 brew "bat"
 brew "btop"
-brew "direnv"
 brew "eza"
 brew "fzf"
 brew "git-delta"

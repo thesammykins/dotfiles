@@ -11,6 +11,8 @@ see that repo's AGENTS.md for the questions to ask before setting up a Mac.
 
 - Keep this repo small. Prefer deleting a feature over adding a flag, and keep
   only what is in regular use.
+- Tachi is the reference Mac. Where Macs differ, the repo follows Tachi and the
+  others are brought into line.
 - The clone lives at `~/.dotfiles`, never in `~/repos`: that volume mounts after
   login programs start.
 - Projects own runtimes through their own `mise.toml`; the global mise config holds settings only.

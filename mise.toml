@@ -15,7 +15,3 @@ run = "bash scripts/doctor.sh"
 [tasks.secrets]
 description = "Scan every commit for secrets (the repo is public)."
 run = "betterleaks git . --redact --no-banner"
-
-[tasks.audit]
-description = "List installed apps and packages no Brewfile covers."
-run = "bash scripts/report-unmanaged-brew-apps.sh"

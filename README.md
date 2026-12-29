@@ -84,8 +84,7 @@ scripts/brew-tiers.sh uninstall --apply dev   # do it
 
 Uninstall keeps anything a kept tier still lists, and keeps Tailscale unless
 you pass `--remove-tailscale`. Apps Homebrew can't install are listed in
-`manual-installs.txt`; `mise run audit` lists anything installed that no
-Brewfile covers.
+`manual-installs.txt`.
 
 ## Repos volume
 
@@ -100,7 +99,8 @@ bash scripts/tool-storage.sh          # preview
 bash scripts/tool-storage.sh --apply  # move caches, leave symlinks
 ```
 
-`repos-volume.sh` adds an **unencrypted** APFS volume to the startup container,
+`repos-volume.sh` adds an APFS volume to the startup container, without setting
+up encryption for it (`diskutil info ~/repos | grep FileVault` shows its state),
 mounted at `~/repos` via a UUID entry in `/etc/fstab`, with Spotlight and
 persistent FSEvents off. It shares free space with the startup disk; it is not
 extra capacity. It refuses a non-empty `~/repos`, never deletes or force-unmounts
