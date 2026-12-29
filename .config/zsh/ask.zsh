@@ -134,7 +134,9 @@ function ask {
     (cd -q -- "$dir" && "${launch[@]}")
 }
 alias ask='noglob ask'
-unalias ax 2>/dev/null; unfunction ax 2>/dev/null
+# Its earlier name, still typed out of habit.
+unfunction ax 2>/dev/null
+alias ax='noglob ask'
 
 _ask_accept_line() {
     if [[ "$BUFFER" == '# '* ]]; then
@@ -171,7 +173,7 @@ _ask_is_prose() {
     local first="${words[1]}"
     [[ "$first" != *[/=~]* ]] || return 1
     # Already going to an agent; explain is a one-off and must stay one.
-    [[ "$first" != (ask|explain) ]] || return 1
+    [[ "$first" != (ask|ax|explain) ]] || return 1
     # what, which and who are also commands, but rarely take three arguments.
     if [[ "${(L)first}" == (how|what|why|when|where|who|which) ]] &&
         [[ "$1" == *'?'* || $#words -ge 4 ]]; then

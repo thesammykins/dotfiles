@@ -23,7 +23,7 @@ autoload -Uz add-zsh-hook edit-command-line
 (( ${+REX_STATUS_IGNORE} )) || typeset -ga REX_STATUS_IGNORE=(
   vi vim nvim nano emacs hx less more man bat
   ssh mosh et tmux zellij
-  claude codex opencode amp ask
+  claude codex opencode amp ask ax
   top htop btop yazi lazygit tig fzf watch tail
   rex z zi cd explain
 )
@@ -54,7 +54,7 @@ _rex_preexec() {
   print -rn -- $'\e]133;C\a'
   _rex_cmd_ran=1
   # ask and explain are about the command before them.
-  if [[ $1 == (ask|explain)(|\ *) ]]; then _rex_explaining=1
+  if [[ $1 == (ask|ax|explain)(|\ *) ]]; then _rex_explaining=1
   else _rex_explaining= _rex_last_cmd=$1; unset _rex_last_out; fi
 
   # The program name: skip wrappers, VAR=value and separators like `X=1; cmd`,
