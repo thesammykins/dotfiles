@@ -40,7 +40,7 @@ check_links() {
     while IFS= read -r link; do
         warn "dead command: $link -> $(readlink "$link")"; bad=1
     done < <(zsh -lic 'print -rl -- $path' 2>/dev/null | grep -E "^($HOME|/usr/local|/opt/homebrew)/" | grep -vxF "$HOME/.local/bin" | sort -u |
-        while IFS= read -r dir; do [[ ! -d "$dir" ]] || find "$dir/" -maxdepth 1 -type l ! -exec test -e {} \; -print; done)
+        while IFS= read -r dir; do [[ ! -d "$dir" ]] || find "$dir/" -maxdepth 1 -type l ! -exec test -e {} \; -print 2>/dev/null; done)
     [[ $bad == 1 ]] || ok "no dead commands on PATH"
 }
 
