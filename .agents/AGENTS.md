@@ -20,7 +20,7 @@ Load writing-like-sammy and deslop only when writing prose for Sammy or her audi
 
 ## No tests
 
-Tests are banned. Do not write, add, restore, or run unit, integration, snapshot, or end-to-end test suites, and do not add test frameworks, test files, or test steps to CI. If a project still has tests, leave them alone unless asked to remove them, and never treat them as how you prove a change works.
+Tests are banned unless Sammy asks for them or the repo's AGENTS.md requires them. Otherwise, do not write, add, restore, or run unit, integration, snapshot, or end-to-end test suites, and do not add test frameworks, test files, or test steps to CI. If a project still has tests, leave them alone unless asked to remove them, and never treat them as how you prove a change works.
 
 ## How to prove a change
 
