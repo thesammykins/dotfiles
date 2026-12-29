@@ -1,0 +1,15 @@
+#!/bin/sh
+# Exit 0, and link ~/.fleet-agent/current to a working agent, when this Mac's
+# own 1Password agent lists no keys (not running, or quit) but an agent that
+# another Mac forwards here does. .ssh/tailnet.conf runs it
+# for every ssh, and git-ssh-sign before signing.
+# FLEET_1P_SOCK overrides this Mac's agent path, to try the fallback by hand.
+own=${FLEET_1P_SOCK:-"$HOME/Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock"}
+lists() { SSH_AUTH_SOCK=$1 /usr/bin/ssh-add -l >/dev/null 2>&1; }
+lists "$own" && exit 1
+for sock in "$HOME"/.fleet-agent/*.sock; do
+    if [ -S "$sock" ] && lists "$sock"; then
+        ln -sfn "$sock" "$HOME/.fleet-agent/current" && exit 0
+    fi
+done
+exit 1

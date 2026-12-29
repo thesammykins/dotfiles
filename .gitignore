@@ -5,3 +5,6 @@
 node_modules/
 .agents/skills/
 .amp/portals/*
+
+# The global ignore has *.local, which would hide this directory.
+!/.local/

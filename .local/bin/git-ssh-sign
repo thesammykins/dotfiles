@@ -1,0 +1,8 @@
+#!/bin/sh
+# git's ssh signer (.config/git/signing.gitconfig). Signs with this Mac's
+# 1Password; when that is down, with the same key through an agent another
+# Mac forwards here, so agents on this Mac can still commit.
+if "$HOME/.local/bin/fleet-agent-fallback"; then
+    SSH_AUTH_SOCK="$HOME/.fleet-agent/current" exec /usr/bin/ssh-keygen "$@"
+fi
+exec /Applications/1Password.app/Contents/MacOS/op-ssh-sign "$@"
