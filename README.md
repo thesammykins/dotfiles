@@ -119,6 +119,15 @@ work profiles), which is why the bootstrap clone above goes to
 in by hand, `ditto` it into `~/repos`, verify it, run `mise trust` in it (mise
 trusts configs by real path).
 
+## Signing command
+
+`signctl` launches the reviewed native binary installed at
+`~/.local/libexec/signctl/signctl`, preserving the current directory. The launcher
+does not fetch or execute project source. `signctl --help` explains the commands;
+`signctl capabilities` reports machine-readable support and limitations.
+The current binary is an Apple signing prototype. Other platform adapters and
+the approval service are not ready, and live CI signing remains disabled.
+
 ## Checks
 
 ```bash

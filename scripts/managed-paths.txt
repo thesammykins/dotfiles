@@ -20,3 +20,4 @@
 .agents/AGENTS.md
 .local/bin/fleet-agent-fallback
 .local/bin/git-ssh-sign
+.local/bin/signctl
